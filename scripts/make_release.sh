@@ -144,27 +144,22 @@ else
 
     # The Python distributions come from scripts/build_artifacts.py (step 3). Only
     # the wheel and sdist are uploaded; dist/ also holds crates and tarballs.
-    if [ ! -e "dist/flares_client-$target-py3-none-any.whl" ]; then
+    wheel="dist/flares_client-$target-py3-none-any.whl"
+    sdist="dist/flares_client-$target.tar.gz"
+    if [ ! -e "$wheel" ] || [ ! -e "$sdist" ]; then
         printf '\n'
         if confirm "Build the release artifacts for $target now?"; then
             uv run --project clients/python python scripts/build_artifacts.py
         fi
     fi
 
-    shopt -s nullglob
-    wheels=(dist/flares_client-*-py3-none-any.whl)
-    sdists=(dist/flares_client-*.tar.gz)
-    shopt -u nullglob
-
-    if [ ${#wheels[@]} -eq 0 ] || [ ${#sdists[@]} -eq 0 ]; then
-        printf '\nNo Python distributions in dist/, so PyPI is skipped.\n'
+    # Only this release's files: a leftover build of another version must never be
+    # offered for upload under this release.
+    if [ ! -e "$wheel" ] || [ ! -e "$sdist" ]; then
+        printf '\nNo Python distributions for %s in dist/, so PyPI is skipped.\n' "$target"
         printf 'Build them with scripts/build_artifacts.py; see docs/releases.md step 3.\n'
-    elif [ ${#wheels[@]} -gt 1 ] || [ ${#sdists[@]} -gt 1 ]; then
-        printf '\ndist/ holds more than one build of the Python client:\n'
-        printf '  %s\n' "${wheels[@]}" "${sdists[@]}"
-        printf 'Remove the stale ones before uploading; see docs/releases.md step 4.\n'
     else
-        printf '\nPython distributions to upload:\n  %s\n  %s\n' "${wheels[0]}" "${sdists[0]}"
+        printf '\nPython distributions to upload:\n  %s\n  %s\n' "$wheel" "$sdist"
         printf 'PyPI releases are permanent too: a filename cannot be reused once uploaded.\n'
         if confirm 'Publish these to PyPI?'; then
             if [ -f "$PYPI_TOKEN_FILE" ]; then
@@ -182,7 +177,7 @@ else
             export UV_PUBLISH_TOKEN
             # Clear the token even when the upload fails.
             upload_status=0
-            uv publish "${wheels[0]}" "${sdists[0]}" || upload_status=$?
+            uv publish "$wheel" "$sdist" || upload_status=$?
             unset UV_PUBLISH_TOKEN
             [ "$upload_status" -eq 0 ] || die "PyPI upload failed; see docs/releases.md"
             published_pypi=1

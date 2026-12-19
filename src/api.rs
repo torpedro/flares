@@ -93,7 +93,8 @@ async fn authenticate(State(state): State<AppState>, request: Request, next: Nex
         .and_then(|header| header.to_str().ok())
         .and_then(|text| text.split_once(' '))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .map(|(_, value)| value);
+        // RFC 9110 permits one or more spaces between the scheme and credentials.
+        .map(|(_, value)| value.trim_start_matches(' '));
     if !token
         .is_some_and(|token| bool::from(token.as_bytes().ct_eq(state.token.expose().as_bytes())))
     {

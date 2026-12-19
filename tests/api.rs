@@ -392,12 +392,26 @@ async fn auth_validation_and_unknown_ids_do_not_mutate() {
         ("GET", "/v1/issues", None),
         ("GET", "/v1/issue?id=x", None),
     ] {
-        for auth in [None, Some("Bearer wrong"), Some("Basic test-token")] {
+        for auth in [
+            None,
+            Some("Bearer wrong"),
+            Some("Basic test-token"),
+            Some("Bearer "),
+            Some("Bearer test-token "),
+        ] {
             assert_eq!(
                 request(&h.app, method, path, body.clone(), auth).await.0,
                 StatusCode::UNAUTHORIZED
             );
         }
+    }
+    for auth in ["bearer test-token", "Bearer   test-token"] {
+        assert_eq!(
+            request(&h.app, "GET", "/v1/issues", None, Some(auth))
+                .await
+                .0,
+            StatusCode::OK
+        );
     }
     for body in [
         json!({}),
