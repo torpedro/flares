@@ -25,8 +25,8 @@ project exists, use a project-scoped token. Keep both tokens out of git history,
 of command arguments, and out of shell history.
 
 Optionally, save the PyPI token as the first line of `pypi_token` at the repository
-root. Git ignores that file, and `make_release.sh` reads the token from it instead of
-prompting. The script refuses to upload if the file is tracked. Restrict it to your
+root. Git ignores that file, and `release/make_release.py` reads the token from it
+instead of prompting. The script refuses to upload if the file is tracked. Restrict it to your
 user:
 
 ```bash
@@ -60,20 +60,28 @@ Update the README, docs, and examples for any changed behavior. Make sure
 `CHANGELOG.md` records everything in this release under `## Unreleased`, including
 migration steps for breaking changes; those entries become the release notes.
 
-Set the version everywhere in one step:
+Commit everything and push `main`, then run the release script from a clean tree:
 
 ```bash
-./scripts/make_release.sh
+./release/make_release.py --dry-run patch   # verify only; changes nothing
+./release/make_release.py                   # asks for patch, minor, major, or a version
 ```
 
-It shows the current version, offers the next patch/minor/major or a custom one,
-updates every file, offers to move the changelog entries under the new heading, and
-offers to commit. It then runs the packaging dry run, offers to build the release
-artifacts (step 3), publish the crates and the Python distributions (step 4), and tag
-(step 5), in that order, so you can drive the whole release from it or stop at any
-prompt.
+The script clones `main` into a temporary directory and sets the version there
+with `scripts/set_version.py`. It moves the `## Unreleased` entries under the new
+heading, then runs the same checks as CI (apart from shellcheck), the crates.io
+packaging dry run, and the Python build. It lists every action, asks once to proceed,
+then commits exactly the verified tree, pushes `main`, publishes the crates and the
+Python distributions (step 4), and creates and pushes the tag (step 5). The release
+artifacts in step 3 stay a separate step. This is the same script as in sundiald and
+sqlens: only the settings block at its top differs.
 
-To set a version non-interactively instead:
+If a run stops after the release commit, for example on a crates.io or PyPI
+credential error, fix the cause and continue with `./release/make_release.py
+--resume`. It checks what is already published against the release commit and does
+only the rest. Don't bump the version again.
+
+To set a version without releasing:
 
 ```bash
 uv run --project clients/python python scripts/set_version.py 0.1.0
@@ -87,9 +95,9 @@ package and the API agree. The workspace members and `clients/rust` inherit thei
 versions and are not edited; `clients/python/pyproject.toml` reads its version from
 `__init__.py`. Run it from a clean working tree and review the diff.
 
-If you declined the script's commit prompt, commit all intended changes. Push the
-commit and wait for CI to pass. The working tree must be clean before publishing;
-don't use `--allow-dirty` to bypass Cargo's publishing checks.
+When releasing by hand, commit all intended changes, push the commit, and wait for CI
+to pass. The working tree must be clean before publishing; don't use `--allow-dirty`
+to bypass Cargo's publishing checks.
 
 ## 3. Verify the package and build artifacts
 
@@ -135,9 +143,9 @@ waits for each to become available before publishing its consumers. If Cargo tim
 out waiting for the index, check crates.io before retrying: the upload may already
 have succeeded. Published versions cannot be overwritten.
 
-Then publish the Python distributions. `make_release.sh` offers this directly after
-the crates, reading the token from `pypi_token` if present and otherwise prompting
-the same way. To do it by hand, read the token without displaying it or putting it in
+Then publish the Python distributions. `release/make_release.py` does this directly
+after the crates, reading the token from `pypi_token` if present and otherwise
+prompting without echo. To do it by hand, read the token without displaying it or putting it in
 shell history:
 
 ```bash
@@ -153,8 +161,8 @@ which contains other package types and can contain stale builds.
 
 ## 5. Tag and announce
 
-`make_release.sh` offers the tag and its push at the end of a run. To do it by hand,
-after confirming publication on crates.io and PyPI, tag the published commit:
+`release/make_release.py` creates and pushes the tag at the end of a run. To do it
+by hand, after confirming publication on crates.io and PyPI, tag the published commit:
 
 ```bash
 git tag -a v0.1.0 -m "flares 0.1.0"

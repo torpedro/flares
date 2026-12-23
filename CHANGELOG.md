@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replace `scripts/make_release.sh` with `release/make_release.py`, the release script shared with sundiald and sqlens. It verifies the release in a temporary clone, with the same checks as CI apart from shellcheck, then commits, pushes, publishes to crates.io and PyPI, and tags. `--resume` continues an interrupted release and `--dry-run` only verifies.
+
 ## 0.1.5 - 2026-11-28
 
 - Upgrade reqwest to 0.13 in the server and `flares-client`. TLS still uses rustls, now with the aws-lc-rs crypto provider and platform certificate verification. Refresh `Cargo.lock` to the latest compatible versions.
