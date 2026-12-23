@@ -5,6 +5,15 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+/// Rate limits count attempts in wall-clock windows, and deferrals last until the next
+/// window starts. Tests that depend on a count carrying over must not cross a boundary,
+/// so wait while fewer than 15 seconds of the current window remain.
+fn start_early_in_window(window_seconds: i64) {
+    while window_seconds - Utc::now().timestamp() % window_seconds < 15 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 #[derive(Default)]
 struct Fake {
     failures: AtomicUsize,
@@ -179,6 +188,7 @@ async fn restart_recovers_claimed_jobs_without_resending_recorded_success() {
 
 #[tokio::test]
 async fn grouping_summarizes_once_and_rate_limits_defer_without_spending_attempts() {
+    start_early_in_window(60);
     let (_dir, mut service, channel) = setup();
     service.settings.rate_limit_per_minute = 1;
     let request = Alert {
@@ -300,6 +310,7 @@ async fn severity_routes_and_group_boundaries_are_respected() {
 
 #[tokio::test]
 async fn expired_group_stays_closed_after_rate_limit_deferral_and_restart() {
+    start_early_in_window(60);
     let (dir, mut service, channel) = setup();
     service.settings.rate_limit_per_minute = 1;
     let request = Alert {
@@ -656,6 +667,7 @@ async fn destination_retry_policies_keep_independent_deadlines_and_attempt_limit
 
 #[tokio::test]
 async fn destination_rate_limit_survives_restart_and_does_not_block_other_destinations() {
+    start_early_in_window(86400);
     let (dir, mut service, limited) = setup();
     let other = Arc::new(Fake::default());
     service
