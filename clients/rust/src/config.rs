@@ -55,99 +55,6 @@ fn find_config(
     bail!("No {filename} found; searched {searched}; use --config or an explicit SDK path")
 }
 
-#[cfg(test)]
-mod lookup_tests {
-    use super::*;
-
-    #[test]
-    fn xdg_replaces_home_and_invalid_xdg_uses_home() {
-        let root = tempfile::tempdir().unwrap();
-        let xdg = root.path().join("xdg");
-        let home = root.path().join("home");
-        let system = root.path().join("etc/flares");
-        for name in ["server.yaml", "client.yaml"] {
-            let user = home.join(".config/flares").join(name);
-            let preferred = xdg.join("flares").join(name);
-            let fallback = system.join(name);
-            for path in [&user, &preferred, &fallback] {
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, "api_token: token\n").unwrap();
-            }
-            assert_eq!(
-                find_config(name, Some(&xdg), Some(&home), &system).unwrap(),
-                preferred
-            );
-            for invalid in [Path::new(""), Path::new("relative")] {
-                assert_eq!(
-                    find_config(name, Some(invalid), Some(&home), &system).unwrap(),
-                    user
-                );
-            }
-            fs::remove_file(&preferred).unwrap();
-            assert_eq!(
-                find_config(name, Some(&xdg), Some(&home), &system).unwrap(),
-                fallback
-            );
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn broken_symlink_is_selected_without_fallback() {
-        let root = tempfile::tempdir().unwrap();
-        let config = root.path().join("flares/client.yaml");
-        fs::create_dir(config.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(root.path().join("missing"), &config).unwrap();
-        assert_eq!(
-            find_config(
-                "client.yaml",
-                Some(root.path()),
-                None,
-                &root.path().join("system")
-            )
-            .unwrap(),
-            config
-        );
-        assert!(ClientConfig::load(&config).is_err());
-    }
-
-    #[test]
-    fn user_config_takes_precedence_and_missing_files_fall_back() {
-        let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("home");
-        let user = home.join(".config/flares");
-        let system = root.path().join("etc/flares");
-        fs::create_dir_all(&user).unwrap();
-        fs::create_dir_all(&system).unwrap();
-        for name in ["server.yaml", "client.yaml"] {
-            let path = system.join(name);
-            fs::write(&path, "system").unwrap();
-            assert_eq!(find_config(name, None, Some(&home), &system).unwrap(), path);
-            assert_eq!(find_config(name, None, None, &system).unwrap(), path);
-            let path = user.join(name);
-            // An invalid user file must be selected, not silently bypassed.
-            fs::write(&path, "invalid YAML [").unwrap();
-            assert_eq!(find_config(name, None, Some(&home), &system).unwrap(), path);
-            assert!(ClientConfig::load(&path).is_err());
-        }
-    }
-
-    #[test]
-    fn missing_config_reports_search_locations_and_does_not_create_directories() {
-        let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("home");
-        let system = root.path().join("etc/flares");
-        let error = find_config("server.yaml", None, Some(&home), &system)
-            .unwrap_err()
-            .to_string();
-        for expected in ["server.yaml", ".config/flares", "etc/flares", "--config"] {
-            assert!(error.contains(expected));
-        }
-        assert!(!home.exists());
-        assert!(!system.exists());
-    }
-}
-
 #[derive(Clone, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Secret {
@@ -315,5 +222,98 @@ impl ClientConfig {
     }
     pub fn effective(&self) -> serde_json::Value {
         serde_json::json!({"base_url":self.base_url,"api_token":self.api_token,"timeout":self.timeout})
+    }
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+
+    #[test]
+    fn xdg_replaces_home_and_invalid_xdg_uses_home() {
+        let root = tempfile::tempdir().unwrap();
+        let xdg = root.path().join("xdg");
+        let home = root.path().join("home");
+        let system = root.path().join("etc/flares");
+        for name in ["server.yaml", "client.yaml"] {
+            let user = home.join(".config/flares").join(name);
+            let preferred = xdg.join("flares").join(name);
+            let fallback = system.join(name);
+            for path in [&user, &preferred, &fallback] {
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "api_token: token\n").unwrap();
+            }
+            assert_eq!(
+                find_config(name, Some(&xdg), Some(&home), &system).unwrap(),
+                preferred
+            );
+            for invalid in [Path::new(""), Path::new("relative")] {
+                assert_eq!(
+                    find_config(name, Some(invalid), Some(&home), &system).unwrap(),
+                    user
+                );
+            }
+            fs::remove_file(&preferred).unwrap();
+            assert_eq!(
+                find_config(name, Some(&xdg), Some(&home), &system).unwrap(),
+                fallback
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn broken_symlink_is_selected_without_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("flares/client.yaml");
+        fs::create_dir(config.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(root.path().join("missing"), &config).unwrap();
+        assert_eq!(
+            find_config(
+                "client.yaml",
+                Some(root.path()),
+                None,
+                &root.path().join("system")
+            )
+            .unwrap(),
+            config
+        );
+        assert!(ClientConfig::load(&config).is_err());
+    }
+
+    #[test]
+    fn user_config_takes_precedence_and_missing_files_fall_back() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let user = home.join(".config/flares");
+        let system = root.path().join("etc/flares");
+        fs::create_dir_all(&user).unwrap();
+        fs::create_dir_all(&system).unwrap();
+        for name in ["server.yaml", "client.yaml"] {
+            let path = system.join(name);
+            fs::write(&path, "system").unwrap();
+            assert_eq!(find_config(name, None, Some(&home), &system).unwrap(), path);
+            assert_eq!(find_config(name, None, None, &system).unwrap(), path);
+            let path = user.join(name);
+            // An invalid user file must be selected, not silently bypassed.
+            fs::write(&path, "invalid YAML [").unwrap();
+            assert_eq!(find_config(name, None, Some(&home), &system).unwrap(), path);
+            assert!(ClientConfig::load(&path).is_err());
+        }
+    }
+
+    #[test]
+    fn missing_config_reports_search_locations_and_does_not_create_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let system = root.path().join("etc/flares");
+        let error = find_config("server.yaml", None, Some(&home), &system)
+            .unwrap_err()
+            .to_string();
+        for expected in ["server.yaml", ".config/flares", "etc/flares", "--config"] {
+            assert!(error.contains(expected));
+        }
+        assert!(!home.exists());
+        assert!(!system.exists());
     }
 }
